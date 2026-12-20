@@ -13,7 +13,7 @@ from openai import OpenAI
 from PIL import Image, ImageDraw
 
 GROQ_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_URL = "".join(["https://", "api", ".", "groq", ".", "com/openai/v1"])
+GROQ_URL = "https://groq.com"
 cloud_client = OpenAI(api_key=GROQ_KEY, base_url=GROQ_URL)
 
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
@@ -150,14 +150,7 @@ def draw_exact_chessboard(with_pieces=True):
 def generate_cf_image(prompt_text):
   for m in ("@cf/black-forest-labs/flux-2-dev", "@cf/black-forest-labs/flux-1-schnell"):
     try:
-      url = "".join([
-          "https://",
-          "api",
-          ".",
-          "cloudflare",
-          ".",
-          f"com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/{m}",
-      ])
+      url = f"https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/{m}"
       body = {"prompt": prompt_text}
       if "schnell" in m:
         body["steps"] = 8
@@ -235,7 +228,7 @@ body, .gradio-container, gradio-app {
   border-right: 1px solid #8a5a00 !important;
 }
 .gradio-container::before {
-  content: "\\U0001F514  \\U0001F384  \\u2728  \\U0001F514  \\U0001F381  \\u2728  \\U0001F514  \\U0001F384  \\u2728  \\U0001F514";
+  content: "🔔  🎄  ✨  🔔  🎁  ✨  🔔  🎄  ✨  🔔";
   display: block;
   text-align: center;
   font-size: 20px;
@@ -275,7 +268,7 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
         placeholder="Type a message or record voice...", show_label=False, scale=8
     )
     mic_audio = gr.Audio(
-        sources=["microphone"], type="filepath", label="\U0001f3a4 Voice", scale=3
+        sources=["microphone"], type="filepath", label="🎤 Voice", scale=3
     )
   gr.Markdown("<div style='text-align:center;opacity:0.7;font-size:12px;'>Made by Ramadan Kekić (PCM)</div>")
 
