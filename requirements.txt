@@ -1,0 +1,7 @@
+gradio
+openai
+pillow
+edge-tts
+moviepy
+imageio
+imageio-ffmpeg
