@@ -13,8 +13,8 @@ from openai import OpenAI
 from PIL import Image, ImageDraw
 
 GROQ_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_URL = "".join(["https://", "api", ".", "groq", ".", "com/openai/v1"])
-cloud_client = OpenAI(api_key=GROQ_KEY, base_url=GROQ_URL)
+GROQ_BASE = "https://groq.com"
+cloud_client = OpenAI(api_key=GROQ_KEY, base_url=GROQ_BASE)
 
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "")
@@ -134,14 +134,7 @@ def draw_exact_chessboard(with_pieces=True):
 def generate_cf_image(prompt_text):
   for m in ("@cf/black-forest-labs/flux-2-dev", "@cf/black-forest-labs/flux-1-schnell"):
     try:
-      url = "".join([
-          "https://",
-          "api",
-          ".",
-          "cloudflare",
-          ".",
-          f"com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/{m}",
-      ])
+      url = f"https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/{m}"
       body = {"prompt": prompt_text}
       if "schnell" in m:
         body["steps"] = 8
@@ -236,14 +229,16 @@ body, .gradio-container, gradio-app {
   border-radius: 14px !important;
   padding: 14px 16px !important;
 }
+#storage-bridge { display: none !important; }
 """
 
 initial_chats = make_default_chats()
 initial_id = list(initial_chats.keys())[-1]
 
 with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
-  chats_state = gr.BrowserState(initial_chats, storage_key="byte_cloud_chats_v1")
+  chats_state = gr.State(initial_chats)
   active_id = gr.State(initial_id)
+  storage_json = gr.Textbox(value="", elem_id="storage-bridge")
 
   with gr.Sidebar(label="Nedavno"):
     new_btn = gr.Button("+ Nova nit / New Chat", variant="primary")
@@ -263,11 +258,17 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
     )
   gr.Markdown("<div style='text-align:center;opacity:0.7;font-size:12px;'>Made by Ramadan Kekić (PCM)</div>")
 
-  def sync_browser_chats(chats):
-    if not isinstance(chats, dict) or not chats:
-      chats = make_default_chats()
-    cid = list(chats.keys())[-1]
-    return chats, cid, chats[cid]["messages"], gr.Radio(choices=get_choices(chats), value=cid)
+  def load_from_phone(raw_json):
+    try:
+      data = json.loads(raw_json) if raw_json else None
+      if isinstance(data, dict) and data:
+        cid = list(data.keys())[-1]
+        return data, cid, data[cid]["messages"], gr.Radio(choices=get_choices(data), value=cid)
+    except Exception:
+      pass
+    d = make_default_chats()
+    cid = list(d.keys())[-1]
+    return d, cid, list(), gr.Radio(choices=get_choices(d), value=cid)
 
   def handle_send(message, history, chats, cid):
     if not isinstance(chats, dict) or not chats:
@@ -275,7 +276,7 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
     history = list(history or list())
     txt = message.get("text", "").strip() if isinstance(message, dict) else str(message or "").strip()
     if not txt:
-      yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid)
+      yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
       return
 
     if cid not in chats:
@@ -285,12 +286,12 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
 
     history.append({"role": "user", "content": txt})
     history.append({"role": "assistant", "content": ""})
-    yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid)
+    yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
 
     try:
       if any(v in txt.lower() for v in ("video", "clip", "snimak")):
         history[-1]["content"] = "Generating video with sound..."
-        yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid)
+        yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
         history[-1]["content"] = {"path": generate_video_with_sound(txt)}
       elif any(w in txt.lower() for w in ("draw", "picture", "image", "photo", "nacrtaj", "sliku", "chess")):
         if "chess" in txt.lower() or "šah" in txt.lower():
@@ -318,29 +319,40 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
           if delta:
             full_reply += delta
             history[-1]["content"] = full_reply
-            yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid)
+            yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
     except Exception as e:
       history[-1]["content"] = f"Error: {e}"
 
     chats[cid]["messages"] = [m for m in history if isinstance(m.get("content"), str)]
-    yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid)
+    yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
 
   def create_new_chat(chats):
     if not isinstance(chats, dict):
       chats = dict()
     cid = str(uuid.uuid4())[:8]
     chats[cid] = {"title": "New Chat", "messages": list()}
-    return list(), chats, cid, gr.Radio(choices=get_choices(chats), value=cid)
+    return list(), chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
 
   def switch_chat(selected_id, chats):
     if isinstance(chats, dict) and selected_id in chats:
       return chats[selected_id]["messages"], selected_id
     return list(), selected_id
 
-  demo.load(sync_browser_chats, [chats_state], [chats_state, active_id, chatbot, chat_list])
-  msg_box.submit(handle_send, [msg_box, chatbot, chats_state, active_id], [msg_box, chatbot, chats_state, active_id, chat_list])
+  demo.load(
+      load_from_phone,
+      inputs=[storage_json],
+      outputs=[chats_state, active_id, chatbot, chat_list],
+      js="() => [localStorage.getItem('byte_phone_chats') || '']",
+  )
+  storage_json.change(
+      None,
+      inputs=[storage_json],
+      outputs=None,
+      js="(val) => { if (val) localStorage.setItem('byte_phone_chats', val); }",
+  )
+  msg_box.submit(handle_send, [msg_box, chatbot, chats_state, active_id], [msg_box, chatbot, chats_state, active_id, chat_list, storage_json])
   mic_audio.stop_recording(transcribe_voice, [mic_audio], [msg_box, mic_audio])
-  new_btn.click(create_new_chat, [chats_state], [chatbot, chats_state, active_id, chat_list])
+  new_btn.click(create_new_chat, [chats_state], [chatbot, chats_state, active_id, chat_list, storage_json])
   chat_list.change(switch_chat, [chat_list, chats_state], [chatbot, active_id])
 
 demo.launch(server_name="0.0.0.0", server_port=int(os.getenv("PORT", 7860)))
