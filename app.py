@@ -19,6 +19,7 @@ cloud_client = OpenAI(api_key=GROQ_KEY, base_url=GROQ_BASE)
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "")
 
+
 def get_rules():
   return (
       "Your name is Byte, an AI created by Ramadan Kekić. Whenever anyone asks"
@@ -30,6 +31,7 @@ def get_rules():
       " Markdown links, and put code in fenced Markdown blocks (like ```python)."
   )
 
+
 def get_txt(c):
   if isinstance(c, str):
     return c
@@ -39,14 +41,17 @@ def get_txt(c):
     )
   return c.get("text", "") if isinstance(c, dict) else ""
 
+
 def make_default_chats():
   cid = str(uuid.uuid4())[:8]
   return {cid: {"title": "New Chat", "messages": list()}}
+
 
 def get_choices(data):
   if not isinstance(data, dict) or not data:
     return list()
   return [(v["title"], k) for k, v in reversed(list(data.items()))]
+
 
 def transcribe_voice(audio_path):
   if not audio_path or not os.path.exists(audio_path):
@@ -56,9 +61,16 @@ def transcribe_voice(audio_path):
       tr = cloud_client.audio.transcriptions.create(
           model="whisper-large-v3-turbo", file=f
       )
-    return gr.MultimodalTextbox(value={"text": tr.text.strip(), "files": list()}), None
+    return (
+        gr.MultimodalTextbox(value={"text": tr.text.strip(), "files": list()}),
+        None,
+    )
   except Exception as e:
-    return gr.MultimodalTextbox(value={"text": f"[Voice error: {e}]", "files": list()}), None
+    return (
+        gr.MultimodalTextbox(value={"text": f"[Voice error: {e}]", "files": list()}),
+        None,
+    )
+
 
 def draw_piece_shape(draw, piece, cx, cy, s, fill, outline):
   def pt(nx, ny):
@@ -102,6 +114,7 @@ def draw_piece_shape(draw, piece, cx, cy, s, fill, outline):
     draw.rectangle((pt(-0.08, -0.82), pt(0.08, -0.34)), fill=fill, outline=outline, width=2)
     draw.rectangle((pt(-0.26, -0.66), pt(0.26, -0.50)), fill=fill, outline=outline, width=2)
 
+
 def draw_exact_chessboard(with_pieces=True):
   size, border = 640, 32
   sq = (size - 2 * border) // 8
@@ -131,6 +144,7 @@ def draw_exact_chessboard(with_pieces=True):
   tmp.close()
   return tmp.name
 
+
 def generate_cf_image(prompt_text):
   for m in ("@cf/black-forest-labs/flux-2-dev", "@cf/black-forest-labs/flux-1-schnell"):
     try:
@@ -156,6 +170,7 @@ def generate_cf_image(prompt_text):
     except Exception:
       continue
   raise Exception("Could not generate image—try again in a moment!")
+
 
 def generate_video_with_sound(txt):
   resp = cloud_client.chat.completions.create(
@@ -196,6 +211,7 @@ def generate_video_with_sound(txt):
   audio.close()
   clip.close()
   return vid_tmp.name
+
 
 HIDE_CSS = """
 body, .gradio-container, gradio-app {
@@ -386,7 +402,7 @@ HEAD_SCRIPT = """
 initial_chats = make_default_chats()
 initial_id = list(initial_chats.keys())[-1]
 
-with gr.Blocks(title="Byte") as demo:
+with gr.Blocks(title="Byte", head=HEAD_SCRIPT) as demo:
   chats_state = gr.State(initial_chats)
   active_id = gr.State(initial_id)
   storage_json = gr.Textbox(value="", elem_id="storage-bridge")
@@ -536,5 +552,4 @@ demo.launch(
     server_name="0.0.0.0",
     server_port=int(os.getenv("PORT", 7860)),
     css=HIDE_CSS,
-    head=HEAD_SCRIPT,
 )
