@@ -235,17 +235,22 @@ body, .gradio-container, gradio-app {
   border-radius: 14px !important;
   padding: 14px 16px !important;
 }
-.sidebar * {
+#saved-chats-radio, #saved-chats-radio *, .sidebar label, .sidebar span {
   user-select: none !important;
   -webkit-user-select: none !important;
+  -moz-user-select: none !important;
   -webkit-touch-callout: none !important;
+  -webkit-tap-highlight-color: transparent !important;
 }
-.sidebar label {
+#saved-chats-radio label::selection, #saved-chats-radio span::selection {
+  background: transparent !important;
+}
+#saved-chats-radio label {
   transition: transform 0.12s ease, background 0.12s ease !important;
 }
-.sidebar label.byte-pressing {
+#saved-chats-radio label.byte-pressing {
   transform: scale(0.97) !important;
-  background: rgba(239, 68, 68, 0.28) !important;
+  background: rgba(239, 68, 68, 0.32) !important;
 }
 #storage-bridge, #del-idx-box, #del-trigger-btn {
   position: fixed !important;
@@ -269,7 +274,7 @@ HEAD_SCRIPT = """
     if (!menu && document.body) {
       menu = document.createElement('div');
       menu.id = 'byte-ctx-menu';
-      menu.style.cssText = 'position:fixed;display:none;z-index:999999;background:#1e1f26;border:2px solid #ef4444;border-radius:12px;padding:12px 20px;box-shadow:0 10px 28px rgba(0,0,0,0.85);cursor:pointer;color:#ff6b6b;font-weight:700;font-size:16px;user-select:none;';
+      menu.style.cssText = 'position:fixed;display:none;z-index:999999;background:#1e1f26;border:2px solid #ef4444;border-radius:12px;padding:12px 20px;box-shadow:0 10px 28px rgba(0,0,0,0.85);cursor:pointer;color:#ff6b6b;font-weight:700;font-size:16px;user-select:none;-webkit-user-select:none;';
       menu.textContent = '🗑️ Delete Chat';
       document.body.appendChild(menu);
 
@@ -296,11 +301,10 @@ HEAD_SCRIPT = """
 
   function getItemInfo(el) {
     if (!el || !el.closest) return { idx: -1, lbl: null };
-    const lbl = el.closest('.sidebar label, #saved-chats-radio label');
+    const lbl = el.closest('#saved-chats-radio label');
     if (!lbl) return { idx: -1, lbl: null };
-    const all = Array.from(document.querySelectorAll('.sidebar label, #saved-chats-radio label'));
-    const uniq = Array.from(new Set(all));
-    return { idx: uniq.indexOf(lbl), lbl: lbl };
+    const all = Array.from(document.querySelectorAll('#saved-chats-radio label'));
+    return { idx: all.indexOf(lbl), lbl: lbl };
   }
 
   function clearPress() {
@@ -313,6 +317,7 @@ HEAD_SCRIPT = """
 
   function showMenu(x, y, idx) {
     clearPress();
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
     const menu = ensureMenu();
     if (!menu) return;
     targetIdx = idx;
@@ -320,6 +325,10 @@ HEAD_SCRIPT = """
     menu.style.top = Math.max(14, Math.min(y - 28, window.innerHeight - 75)) + 'px';
     menu.style.display = 'block';
   }
+
+  window.addEventListener('selectstart', (e) => {
+    if (getItemInfo(e.target).idx !== -1) e.preventDefault();
+  }, true);
 
   window.addEventListener('contextmenu', (e) => {
     const info = getItemInfo(e.target);
@@ -334,7 +343,7 @@ HEAD_SCRIPT = """
     const menu = ensureMenu();
     if (menu && e.target !== menu) menu.style.display = 'none';
     const info = getItemInfo(e.target);
-    if (info.idx !== -1 && e.touches && e.touches[0]) {
+    if (info.idx !== -1 && e.touches && e.touches.length > 0) {
       clearPress();
       pressingEl = info.lbl;
       pressingEl.classList.add('byte-pressing');
@@ -345,7 +354,7 @@ HEAD_SCRIPT = """
   }, { capture: true, passive: true });
 
   window.addEventListener('touchmove', (e) => {
-    if (e.touches && e.touches[0]) {
+    if (e.touches && e.touches.length > 0) {
       if (Math.abs(e.touches[0].clientX - startX) > 12 || Math.abs(e.touches[0].clientY - startY) > 12) {
         clearPress();
       }
@@ -377,7 +386,7 @@ HEAD_SCRIPT = """
 initial_chats = make_default_chats()
 initial_id = list(initial_chats.keys())[-1]
 
-with gr.Blocks(title="Byte", css=HIDE_CSS, head=HEAD_SCRIPT) as demo:
+with gr.Blocks(title="Byte") as demo:
   chats_state = gr.State(initial_chats)
   active_id = gr.State(initial_id)
   storage_json = gr.Textbox(value="", elem_id="storage-bridge")
@@ -523,4 +532,9 @@ with gr.Blocks(title="Byte", css=HIDE_CSS, head=HEAD_SCRIPT) as demo:
   del_trigger_btn.click(delete_by_index, [del_idx_box, chats_state, active_id], [chatbot, chats_state, active_id, chat_list, storage_json])
   chat_list.change(switch_chat, [chat_list, chats_state], [chatbot, active_id])
 
-demo.launch(server_name="0.0.0.0", server_port=int(os.getenv("PORT", 7860)))
+demo.launch(
+    server_name="0.0.0.0",
+    server_port=int(os.getenv("PORT", 7860)),
+    css=HIDE_CSS,
+    head=HEAD_SCRIPT,
+)
