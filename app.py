@@ -235,6 +235,11 @@ body, .gradio-container, gradio-app {
   border-radius: 14px !important;
   padding: 14px 16px !important;
 }
+#saved-chats-radio label {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
 #storage-bridge, #del-idx-box, #del-trigger-btn {
   position: fixed !important;
   left: -9999px !important;
@@ -250,7 +255,7 @@ HOLD_DELETE_JS = """
     window._byteHoldMenuInit = true;
     const menu = document.createElement('div');
     menu.id = 'byte-ctx-menu';
-    menu.style.cssText = 'position:fixed;display:none;z-index:99999;background:#1e1f26;border:1px solid #ef4444;border-radius:10px;padding:6px 12px;box-shadow:0 8px 24px rgba(0,0,0,0.6);cursor:pointer;color:#ff6b6b;font-weight:600;font-size:14px;user-select:none;';
+    menu.style.cssText = 'position:fixed;display:none;z-index:999999;background:#1e1f26;border:2px solid #ef4444;border-radius:12px;padding:10px 16px;box-shadow:0 8px 24px rgba(0,0,0,0.75);cursor:pointer;color:#ff6b6b;font-weight:700;font-size:15px;user-select:none;';
     menu.textContent = '🗑️ Delete Chat';
     document.body.appendChild(menu);
 
@@ -259,12 +264,13 @@ HOLD_DELETE_JS = """
 
     const showMenu = (x, y, idx) => {
       targetIdx = idx;
-      menu.style.left = Math.min(x, window.innerWidth - 150) + 'px';
-      menu.style.top = Math.min(y, window.innerHeight - 60) + 'px';
+      menu.style.left = Math.max(12, Math.min(x, window.innerWidth - 165)) + 'px';
+      menu.style.top = Math.max(12, Math.min(y - 20, window.innerHeight - 65)) + 'px';
       menu.style.display = 'block';
     };
 
     const getLabelIdx = (el) => {
+      if (!el || !el.closest) return -1;
       const lbl = el.closest('#saved-chats-radio label');
       if (!lbl) return -1;
       const all = Array.from(document.querySelectorAll('#saved-chats-radio label'));
@@ -277,30 +283,28 @@ HOLD_DELETE_JS = """
         e.preventDefault();
         showMenu(e.clientX, e.clientY, idx);
       }
-    });
+    }, true);
 
-    document.addEventListener('touchstart', (e) => {
-      const idx = getLabelIdx(e.target);
-      if (idx !== -1 && e.touches && e.touches[0]) {
-        const tx = e.touches[0].clientX;
-        const ty = e.touches[0].clientY;
-        holdTimer = setTimeout(() => showMenu(tx, ty, idx), 500);
-      }
-    }, { passive: true });
-
-    document.addEventListener('touchend', () => clearTimeout(holdTimer));
-    document.addEventListener('touchmove', () => clearTimeout(holdTimer));
-
-    document.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
+    document.addEventListener('pointerdown', (e) => {
       const idx = getLabelIdx(e.target);
       if (idx !== -1) {
-        holdTimer = setTimeout(() => showMenu(e.clientX, e.clientY, idx), 500);
+        clearTimeout(holdTimer);
+        const px = e.clientX;
+        const py = e.clientY;
+        holdTimer = setTimeout(() => showMenu(px, py, idx), 450);
       }
-    });
-    document.addEventListener('mouseup', () => clearTimeout(holdTimer));
+    }, true);
 
-    menu.addEventListener('click', (e) => {
+    document.addEventListener('pointerup', () => clearTimeout(holdTimer), true);
+    document.addEventListener('pointercancel', () => clearTimeout(holdTimer), true);
+    document.addEventListener('pointermove', (e) => {
+      if (Math.abs(e.movementX || 0) > 8 || Math.abs(e.movementY || 0) > 8) {
+        clearTimeout(holdTimer);
+      }
+    }, true);
+
+    const triggerDelete = (e) => {
+      e.preventDefault();
       e.stopPropagation();
       menu.style.display = 'none';
       if (targetIdx !== -1) {
@@ -312,9 +316,12 @@ HOLD_DELETE_JS = """
           setTimeout(() => btn.click(), 50);
         }
       }
-    });
+    };
 
-    document.addEventListener('click', (e) => {
+    menu.addEventListener('pointerdown', triggerDelete);
+    menu.addEventListener('click', triggerDelete);
+
+    document.addEventListener('pointerdown', (e) => {
       if (e.target !== menu) menu.style.display = 'none';
     });
   }
