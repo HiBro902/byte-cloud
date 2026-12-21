@@ -235,7 +235,7 @@ body, .gradio-container, gradio-app {
   border-radius: 14px !important;
   padding: 14px 16px !important;
 }
-#saved-chats-radio label {
+.sidebar label {
   user-select: none !important;
   -webkit-user-select: none !important;
   -webkit-touch-callout: none !important;
@@ -249,90 +249,112 @@ body, .gradio-container, gradio-app {
 }
 """
 
-HOLD_DELETE_JS = """
-() => {
-  if (!window._byteHoldMenuInit) {
-    window._byteHoldMenuInit = true;
-    const menu = document.createElement('div');
-    menu.id = 'byte-ctx-menu';
-    menu.style.cssText = 'position:fixed;display:none;z-index:999999;background:#1e1f26;border:2px solid #ef4444;border-radius:12px;padding:10px 16px;box-shadow:0 8px 24px rgba(0,0,0,0.75);cursor:pointer;color:#ff6b6b;font-weight:700;font-size:15px;user-select:none;';
-    menu.textContent = '🗑️ Delete Chat';
-    document.body.appendChild(menu);
+HEAD_SCRIPT = """
+<script>
+(function() {
+  let targetIdx = -1;
+  let holdTimer = null;
+  let startX = 0, startY = 0;
 
-    let targetIdx = -1;
-    let holdTimer = null;
+  function ensureMenu() {
+    let menu = document.getElementById('byte-ctx-menu');
+    if (!menu && document.body) {
+      menu = document.createElement('div');
+      menu.id = 'byte-ctx-menu';
+      menu.style.cssText = 'position:fixed;display:none;z-index:999999;background:#1e1f26;border:2px solid #ef4444;border-radius:12px;padding:10px 18px;box-shadow:0 8px 24px rgba(0,0,0,0.8);cursor:pointer;color:#ff6b6b;font-weight:700;font-size:15px;user-select:none;';
+      menu.textContent = '🗑️ Delete Chat';
+      document.body.appendChild(menu);
 
-    const showMenu = (x, y, idx) => {
-      targetIdx = idx;
-      menu.style.left = Math.max(12, Math.min(x, window.innerWidth - 165)) + 'px';
-      menu.style.top = Math.max(12, Math.min(y - 20, window.innerHeight - 65)) + 'px';
-      menu.style.display = 'block';
-    };
-
-    const getLabelIdx = (el) => {
-      if (!el || !el.closest) return -1;
-      const lbl = el.closest('#saved-chats-radio label');
-      if (!lbl) return -1;
-      const all = Array.from(document.querySelectorAll('#saved-chats-radio label'));
-      return all.indexOf(lbl);
-    };
-
-    document.addEventListener('contextmenu', (e) => {
-      const idx = getLabelIdx(e.target);
-      if (idx !== -1) {
+      const fireDelete = (e) => {
         e.preventDefault();
-        showMenu(e.clientX, e.clientY, idx);
-      }
-    }, true);
+        e.stopPropagation();
+        menu.style.display = 'none';
+        if (targetIdx !== -1) {
+          const inp = document.querySelector('#del-idx-box textarea, #del-idx-box input');
+          const btn = document.querySelector('#del-trigger-btn');
+          if (inp && btn) {
+            inp.value = String(targetIdx);
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => btn.click(), 60);
+          }
+        }
+      };
+      menu.addEventListener('touchstart', fireDelete, { passive: false });
+      menu.addEventListener('mousedown', fireDelete);
+      menu.addEventListener('click', fireDelete);
+    }
+    return menu;
+  }
 
-    document.addEventListener('pointerdown', (e) => {
+  function getLabelIdx(el) {
+    if (!el || !el.closest) return -1;
+    const lbl = el.closest('.sidebar label');
+    if (!lbl) return -1;
+    const all = Array.from(document.querySelectorAll('.sidebar label'));
+    return all.indexOf(lbl);
+  }
+
+  function showMenu(x, y, idx) {
+    const menu = ensureMenu();
+    if (!menu) return;
+    targetIdx = idx;
+    menu.style.left = Math.max(12, Math.min(x, window.innerWidth - 170)) + 'px';
+    menu.style.top = Math.max(12, Math.min(y - 24, window.innerHeight - 70)) + 'px';
+    menu.style.display = 'block';
+  }
+
+  document.addEventListener('contextmenu', (e) => {
+    const idx = getLabelIdx(e.target);
+    if (idx !== -1) {
+      e.preventDefault();
+      showMenu(e.clientX, e.clientY, idx);
+    }
+  }, true);
+
+  document.addEventListener('touchstart', (e) => {
+    const menu = ensureMenu();
+    if (menu && e.target !== menu) menu.style.display = 'none';
+    const idx = getLabelIdx(e.target);
+    if (idx !== -1 && e.touches && e.touches[0]) {
+      clearTimeout(holdTimer);
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      holdTimer = setTimeout(() => showMenu(startX, startY, idx), 450);
+    }
+  }, { capture: true, passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches && e.touches[0]) {
+      if (Math.abs(e.touches[0].clientX - startX) > 12 || Math.abs(e.touches[0].clientY - startY) > 12) {
+        clearTimeout(holdTimer);
+      }
+    }
+  }, { capture: true, passive: true });
+
+  document.addEventListener('touchend', () => clearTimeout(holdTimer), true);
+  document.addEventListener('touchcancel', () => clearTimeout(holdTimer), true);
+
+  document.addEventListener('mousedown', (e) => {
+    const menu = ensureMenu();
+    if (menu && e.target !== menu) menu.style.display = 'none';
+    if (e.button === 0) {
       const idx = getLabelIdx(e.target);
       if (idx !== -1) {
         clearTimeout(holdTimer);
-        const px = e.clientX;
-        const py = e.clientY;
-        holdTimer = setTimeout(() => showMenu(px, py, idx), 450);
+        const mx = e.clientX, my = e.clientY;
+        holdTimer = setTimeout(() => showMenu(mx, my, idx), 450);
       }
-    }, true);
-
-    document.addEventListener('pointerup', () => clearTimeout(holdTimer), true);
-    document.addEventListener('pointercancel', () => clearTimeout(holdTimer), true);
-    document.addEventListener('pointermove', (e) => {
-      if (Math.abs(e.movementX || 0) > 8 || Math.abs(e.movementY || 0) > 8) {
-        clearTimeout(holdTimer);
-      }
-    }, true);
-
-    const triggerDelete = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      menu.style.display = 'none';
-      if (targetIdx !== -1) {
-        const inp = document.querySelector('#del-idx-box textarea, #del-idx-box input');
-        const btn = document.querySelector('#del-trigger-btn');
-        if (inp && btn) {
-          inp.value = String(targetIdx);
-          inp.dispatchEvent(new Event('input', { bubbles: true }));
-          setTimeout(() => btn.click(), 50);
-        }
-      }
-    };
-
-    menu.addEventListener('pointerdown', triggerDelete);
-    menu.addEventListener('click', triggerDelete);
-
-    document.addEventListener('pointerdown', (e) => {
-      if (e.target !== menu) menu.style.display = 'none';
-    });
-  }
-  return [localStorage.getItem('byte_phone_chats') || ''];
-}
+    }
+  }, true);
+  document.addEventListener('mouseup', () => clearTimeout(holdTimer), true);
+})();
+</script>
 """
 
 initial_chats = make_default_chats()
 initial_id = list(initial_chats.keys())[-1]
 
-with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
+with gr.Blocks(title="Byte", css=HIDE_CSS, head=HEAD_SCRIPT) as demo:
   chats_state = gr.State(initial_chats)
   active_id = gr.State(initial_id)
   storage_json = gr.Textbox(value="", elem_id="storage-bridge")
@@ -463,7 +485,7 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
       load_from_phone,
       inputs=[storage_json],
       outputs=[chats_state, active_id, chatbot, chat_list],
-      js=HOLD_DELETE_JS,
+      js="() => [localStorage.getItem('byte_phone_chats') || '']",
   )
   storage_json.change(
       None,
