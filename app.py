@@ -459,14 +459,15 @@ with gr.Blocks(title="Byte", head=HEAD_SCRIPT) as demo:
     history.append({"role": "assistant", "content": ""})
     yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
 
+    low = txt.lower()
     try:
-      if any(v in txt.lower() for v in ("video", "clip", "snimak")):
+      if any(v in low for v in ("make a video", "create a video", "generate a video", "make a clip", "napravi video", "napravi snimak")):
         history[-1]["content"] = "Generating video with sound..."
         yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
         history[-1]["content"] = {"path": generate_video_with_sound(txt)}
-      elif any(w in txt.lower() for w in ("draw", "picture", "image", "photo", "nacrtaj", "sliku", "chess")):
-        if "chess" in txt.lower() or "šah" in txt.lower():
-          history[-1]["content"] = {"path": draw_exact_chessboard("empty" not in txt.lower())}
+      elif any(w in low for w in ("draw ", "generate image", "generate an image", "make an image", "create an image", "make a picture", "generate a picture", "nacrtaj", "napravi sliku", "generiši sliku")):
+        if "chessboard" in low or "chess board" in low or "šahovsku tablu" in low:
+          history[-1]["content"] = {"path": draw_exact_chessboard("empty" not in low)}
         else:
           resp = cloud_client.chat.completions.create(
               model="openai/gpt-oss-120b",
