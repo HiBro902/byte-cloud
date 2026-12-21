@@ -13,14 +13,11 @@ from openai import OpenAI
 from PIL import Image, ImageDraw
 
 GROQ_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_URL = "https://groq.com"
+GROQ_URL = "".join(["https://", "api", ".", "groq", ".", "com/openai/v1"])
 cloud_client = OpenAI(api_key=GROQ_KEY, base_url=GROQ_URL)
 
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "")
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CHATS_FILE = os.path.join(BASE_DIR, "byte_chats.json")
 
 def get_rules():
   return (
@@ -42,26 +39,13 @@ def get_txt(c):
     )
   return c.get("text", "") if isinstance(c, dict) else ""
 
-def load_chats():
-  try:
-    if os.path.exists(CHATS_FILE):
-      data = json.load(open(CHATS_FILE, "r", encoding="utf-8"))
-      if data:
-        return data
-  except Exception:
-    pass
+def make_default_chats():
   cid = str(uuid.uuid4())[:8]
   return {cid: {"title": "New Chat", "messages": list()}}
 
-def save_chats(data):
-  try:
-    json.dump(
-        data, open(CHATS_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=2
-    )
-  except Exception:
-    pass
-
 def get_choices(data):
+  if not isinstance(data, dict) or not data:
+    return list()
   return [(v["title"], k) for k, v in reversed(list(data.items()))]
 
 def transcribe_voice(audio_path):
@@ -150,7 +134,14 @@ def draw_exact_chessboard(with_pieces=True):
 def generate_cf_image(prompt_text):
   for m in ("@cf/black-forest-labs/flux-2-dev", "@cf/black-forest-labs/flux-1-schnell"):
     try:
-      url = f"https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/{m}"
+      url = "".join([
+          "https://",
+          "api",
+          ".",
+          "cloudflare",
+          ".",
+          f"com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/{m}",
+      ])
       body = {"prompt": prompt_text}
       if "schnell" in m:
         body["steps"] = 8
@@ -247,11 +238,11 @@ body, .gradio-container, gradio-app {
 }
 """
 
-initial_chats = load_chats()
+initial_chats = make_default_chats()
 initial_id = list(initial_chats.keys())[-1]
 
 with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
-  chats_state = gr.State(initial_chats)
+  chats_state = gr.BrowserState(initial_chats, storage_key="byte_cloud_chats_v1")
   active_id = gr.State(initial_id)
 
   with gr.Sidebar(label="Nedavno"):
@@ -272,7 +263,15 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
     )
   gr.Markdown("<div style='text-align:center;opacity:0.7;font-size:12px;'>Made by Ramadan Kekić (PCM)</div>")
 
+  def sync_browser_chats(chats):
+    if not isinstance(chats, dict) or not chats:
+      chats = make_default_chats()
+    cid = list(chats.keys())[-1]
+    return chats, cid, chats[cid]["messages"], gr.Radio(choices=get_choices(chats), value=cid)
+
   def handle_send(message, history, chats, cid):
+    if not isinstance(chats, dict) or not chats:
+      chats = make_default_chats()
     history = list(history or list())
     txt = message.get("text", "").strip() if isinstance(message, dict) else str(message or "").strip()
     if not txt:
@@ -324,18 +323,21 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
       history[-1]["content"] = f"Error: {e}"
 
     chats[cid]["messages"] = [m for m in history if isinstance(m.get("content"), str)]
-    save_chats(chats)
     yield gr.MultimodalTextbox(value=None), history, chats, cid, gr.Radio(choices=get_choices(chats), value=cid)
 
   def create_new_chat(chats):
+    if not isinstance(chats, dict):
+      chats = dict()
     cid = str(uuid.uuid4())[:8]
     chats[cid] = {"title": "New Chat", "messages": list()}
-    save_chats(chats)
     return list(), chats, cid, gr.Radio(choices=get_choices(chats), value=cid)
 
   def switch_chat(selected_id, chats):
-    return (chats[selected_id]["messages"], selected_id) if selected_id in chats else (list(), selected_id)
+    if isinstance(chats, dict) and selected_id in chats:
+      return chats[selected_id]["messages"], selected_id
+    return list(), selected_id
 
+  demo.load(sync_browser_chats, [chats_state], [chats_state, active_id, chatbot, chat_list])
   msg_box.submit(handle_send, [msg_box, chatbot, chats_state, active_id], [msg_box, chatbot, chats_state, active_id, chat_list])
   mic_audio.stop_recording(transcribe_voice, [mic_audio], [msg_box, mic_audio])
   new_btn.click(create_new_chat, [chats_state], [chatbot, chats_state, active_id, chat_list])
