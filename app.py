@@ -13,7 +13,7 @@ from openai import OpenAI
 from PIL import Image, ImageDraw
 
 GROQ_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_BASE = "".join(["https://", "api.", "groq.", "com", "/openai/v1"])
+GROQ_BASE = "https://groq.com"
 cloud_client = OpenAI(api_key=GROQ_KEY, base_url=GROQ_BASE)
 
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
@@ -134,13 +134,7 @@ def draw_exact_chessboard(with_pieces=True):
 def generate_cf_image(prompt_text):
   for m in ("@cf/black-forest-labs/flux-2-dev", "@cf/black-forest-labs/flux-1-schnell"):
     try:
-      url = "".join([
-          "https://",
-          "api.",
-          "cloudflare.",
-          "com",
-          f"/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/{m}",
-      ])
+      url = f"https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/{m}"
       body = {"prompt": prompt_text}
       if "schnell" in m:
         body["steps"] = 8
@@ -235,10 +229,15 @@ body, .gradio-container, gradio-app {
   border-radius: 14px !important;
   padding: 14px 16px !important;
 }
-.sidebar label {
+#saved-chats-radio label {
   user-select: none !important;
   -webkit-user-select: none !important;
   -webkit-touch-callout: none !important;
+  transition: transform 0.12s ease, background 0.12s ease !important;
+}
+#saved-chats-radio label.byte-pressing {
+  transform: scale(0.97) !important;
+  background: rgba(239, 68, 68, 0.25) !important;
 }
 #storage-bridge, #del-idx-box, #del-trigger-btn {
   position: fixed !important;
@@ -254,6 +253,7 @@ HEAD_SCRIPT = """
 (function() {
   let targetIdx = -1;
   let holdTimer = null;
+  let pressingEl = null;
   let startX = 0, startY = 0;
 
   function ensureMenu() {
@@ -261,7 +261,7 @@ HEAD_SCRIPT = """
     if (!menu && document.body) {
       menu = document.createElement('div');
       menu.id = 'byte-ctx-menu';
-      menu.style.cssText = 'position:fixed;display:none;z-index:999999;background:#1e1f26;border:2px solid #ef4444;border-radius:12px;padding:10px 18px;box-shadow:0 8px 24px rgba(0,0,0,0.8);cursor:pointer;color:#ff6b6b;font-weight:700;font-size:15px;user-select:none;';
+      menu.style.cssText = 'position:fixed;display:none;z-index:999999;background:#1e1f26;border:2px solid #ef4444;border-radius:12px;padding:12px 20px;box-shadow:0 10px 28px rgba(0,0,0,0.85);cursor:pointer;color:#ff6b6b;font-weight:700;font-size:16px;user-select:none;';
       menu.textContent = '🗑️ Delete Chat';
       document.body.appendChild(menu);
 
@@ -286,67 +286,80 @@ HEAD_SCRIPT = """
     return menu;
   }
 
-  function getLabelIdx(el) {
-    if (!el || !el.closest) return -1;
-    const lbl = el.closest('.sidebar label');
-    if (!lbl) return -1;
-    const all = Array.from(document.querySelectorAll('.sidebar label'));
-    return all.indexOf(lbl);
+  function getItemInfo(el) {
+    if (!el || !el.closest) return { idx: -1, lbl: null };
+    const lbl = el.closest('#saved-chats-radio label');
+    if (!lbl) return { idx: -1, lbl: null };
+    const all = Array.from(document.querySelectorAll('#saved-chats-radio label'));
+    return { idx: all.indexOf(lbl), lbl: lbl };
+  }
+
+  function clearPress() {
+    clearTimeout(holdTimer);
+    if (pressingEl) {
+      pressingEl.classList.remove('byte-pressing');
+      pressingEl = null;
+    }
   }
 
   function showMenu(x, y, idx) {
+    clearPress();
     const menu = ensureMenu();
     if (!menu) return;
     targetIdx = idx;
-    menu.style.left = Math.max(12, Math.min(x, window.innerWidth - 170)) + 'px';
-    menu.style.top = Math.max(12, Math.min(y - 24, window.innerHeight - 70)) + 'px';
+    menu.style.left = Math.max(14, Math.min(x, window.innerWidth - 175)) + 'px';
+    menu.style.top = Math.max(14, Math.min(y - 28, window.innerHeight - 75)) + 'px';
     menu.style.display = 'block';
   }
 
   document.addEventListener('contextmenu', (e) => {
-    const idx = getLabelIdx(e.target);
-    if (idx !== -1) {
+    const info = getItemInfo(e.target);
+    if (info.idx !== -1) {
       e.preventDefault();
-      showMenu(e.clientX, e.clientY, idx);
+      showMenu(e.clientX, e.clientY, info.idx);
     }
   }, true);
 
   document.addEventListener('touchstart', (e) => {
     const menu = ensureMenu();
     if (menu && e.target !== menu) menu.style.display = 'none';
-    const idx = getLabelIdx(e.target);
-    if (idx !== -1 && e.touches && e.touches[0]) {
-      clearTimeout(holdTimer);
+    const info = getItemInfo(e.target);
+    if (info.idx !== -1 && e.touches && e.touches[0]) {
+      clearPress();
+      pressingEl = info.lbl;
+      pressingEl.classList.add('byte-pressing');
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
-      holdTimer = setTimeout(() => showMenu(startX, startY, idx), 450);
+      holdTimer = setTimeout(() => showMenu(startX, startY, info.idx), 450);
     }
   }, { capture: true, passive: true });
 
   document.addEventListener('touchmove', (e) => {
     if (e.touches && e.touches[0]) {
       if (Math.abs(e.touches[0].clientX - startX) > 12 || Math.abs(e.touches[0].clientY - startY) > 12) {
-        clearTimeout(holdTimer);
+        clearPress();
       }
     }
   }, { capture: true, passive: true });
 
-  document.addEventListener('touchend', () => clearTimeout(holdTimer), true);
-  document.addEventListener('touchcancel', () => clearTimeout(holdTimer), true);
+  document.addEventListener('touchend', clearPress, true);
+  document.addEventListener('touchcancel', clearPress, true);
 
   document.addEventListener('mousedown', (e) => {
     const menu = ensureMenu();
     if (menu && e.target !== menu) menu.style.display = 'none';
     if (e.button === 0) {
-      const idx = getLabelIdx(e.target);
-      if (idx !== -1) {
-        clearTimeout(holdTimer);
+      const info = getItemInfo(e.target);
+      if (info.idx !== -1) {
+        clearPress();
+        pressingEl = info.lbl;
+        pressingEl.classList.add('byte-pressing');
         const mx = e.clientX, my = e.clientY;
-        holdTimer = setTimeout(() => showMenu(mx, my, idx), 450);
+        holdTimer = setTimeout(() => showMenu(mx, my, info.idx), 450);
       }
     }
   }, true);
-  document.addEventListener('mouseup', () => clearTimeout(holdTimer), true);
+  document.addEventListener('mouseup', clearPress, true);
 })();
 </script>
 """
