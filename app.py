@@ -13,7 +13,7 @@ from openai import OpenAI
 from PIL import Image, ImageDraw
 
 GROQ_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_BASE = "https://groq.com"
+GROQ_BASE = "".join(["https://", "api.", "groq.", "com", "/openai/v1"])
 cloud_client = OpenAI(api_key=GROQ_KEY, base_url=GROQ_BASE)
 
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
@@ -134,7 +134,13 @@ def draw_exact_chessboard(with_pieces=True):
 def generate_cf_image(prompt_text):
   for m in ("@cf/black-forest-labs/flux-2-dev", "@cf/black-forest-labs/flux-1-schnell"):
     try:
-      url = f"https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/{m}"
+      url = "".join([
+          "https://",
+          "api.",
+          "cloudflare.",
+          "com",
+          f"/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/{m}",
+      ])
       body = {"prompt": prompt_text}
       if "schnell" in m:
         body["steps"] = 8
@@ -229,15 +235,17 @@ body, .gradio-container, gradio-app {
   border-radius: 14px !important;
   padding: 14px 16px !important;
 }
-#saved-chats-radio label {
+.sidebar * {
   user-select: none !important;
   -webkit-user-select: none !important;
   -webkit-touch-callout: none !important;
+}
+.sidebar label {
   transition: transform 0.12s ease, background 0.12s ease !important;
 }
-#saved-chats-radio label.byte-pressing {
+.sidebar label.byte-pressing {
   transform: scale(0.97) !important;
-  background: rgba(239, 68, 68, 0.25) !important;
+  background: rgba(239, 68, 68, 0.28) !important;
 }
 #storage-bridge, #del-idx-box, #del-trigger-btn {
   position: fixed !important;
@@ -288,10 +296,11 @@ HEAD_SCRIPT = """
 
   function getItemInfo(el) {
     if (!el || !el.closest) return { idx: -1, lbl: null };
-    const lbl = el.closest('#saved-chats-radio label');
+    const lbl = el.closest('.sidebar label, #saved-chats-radio label');
     if (!lbl) return { idx: -1, lbl: null };
-    const all = Array.from(document.querySelectorAll('#saved-chats-radio label'));
-    return { idx: all.indexOf(lbl), lbl: lbl };
+    const all = Array.from(document.querySelectorAll('.sidebar label, #saved-chats-radio label'));
+    const uniq = Array.from(new Set(all));
+    return { idx: uniq.indexOf(lbl), lbl: lbl };
   }
 
   function clearPress() {
@@ -312,15 +321,16 @@ HEAD_SCRIPT = """
     menu.style.display = 'block';
   }
 
-  document.addEventListener('contextmenu', (e) => {
+  window.addEventListener('contextmenu', (e) => {
     const info = getItemInfo(e.target);
     if (info.idx !== -1) {
       e.preventDefault();
+      e.stopPropagation();
       showMenu(e.clientX, e.clientY, info.idx);
     }
   }, true);
 
-  document.addEventListener('touchstart', (e) => {
+  window.addEventListener('touchstart', (e) => {
     const menu = ensureMenu();
     if (menu && e.target !== menu) menu.style.display = 'none';
     const info = getItemInfo(e.target);
@@ -330,11 +340,11 @@ HEAD_SCRIPT = """
       pressingEl.classList.add('byte-pressing');
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
-      holdTimer = setTimeout(() => showMenu(startX, startY, info.idx), 450);
+      holdTimer = setTimeout(() => showMenu(startX, startY, info.idx), 420);
     }
   }, { capture: true, passive: true });
 
-  document.addEventListener('touchmove', (e) => {
+  window.addEventListener('touchmove', (e) => {
     if (e.touches && e.touches[0]) {
       if (Math.abs(e.touches[0].clientX - startX) > 12 || Math.abs(e.touches[0].clientY - startY) > 12) {
         clearPress();
@@ -342,10 +352,10 @@ HEAD_SCRIPT = """
     }
   }, { capture: true, passive: true });
 
-  document.addEventListener('touchend', clearPress, true);
-  document.addEventListener('touchcancel', clearPress, true);
+  window.addEventListener('touchend', clearPress, true);
+  window.addEventListener('touchcancel', clearPress, true);
 
-  document.addEventListener('mousedown', (e) => {
+  window.addEventListener('mousedown', (e) => {
     const menu = ensureMenu();
     if (menu && e.target !== menu) menu.style.display = 'none';
     if (e.button === 0) {
@@ -355,11 +365,11 @@ HEAD_SCRIPT = """
         pressingEl = info.lbl;
         pressingEl.classList.add('byte-pressing');
         const mx = e.clientX, my = e.clientY;
-        holdTimer = setTimeout(() => showMenu(mx, my, info.idx), 450);
+        holdTimer = setTimeout(() => showMenu(mx, my, info.idx), 420);
       }
     }
   }, true);
-  document.addEventListener('mouseup', clearPress, true);
+  window.addEventListener('mouseup', clearPress, true);
 })();
 </script>
 """
