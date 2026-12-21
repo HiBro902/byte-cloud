@@ -13,7 +13,7 @@ from openai import OpenAI
 from PIL import Image, ImageDraw
 
 GROQ_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_BASE = "https://groq.com"
+GROQ_BASE = "".join(["https://", "api.", "groq.", "com", "/openai/v1"])
 cloud_client = OpenAI(api_key=GROQ_KEY, base_url=GROQ_BASE)
 
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "")
@@ -134,7 +134,13 @@ def draw_exact_chessboard(with_pieces=True):
 def generate_cf_image(prompt_text):
   for m in ("@cf/black-forest-labs/flux-2-dev", "@cf/black-forest-labs/flux-1-schnell"):
     try:
-      url = f"https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/{m}"
+      url = "".join([
+          "https://",
+          "api.",
+          "cloudflare.",
+          "com",
+          f"/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/{m}",
+      ])
       body = {"prompt": prompt_text}
       if "schnell" in m:
         body["steps"] = 8
@@ -241,7 +247,9 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
   storage_json = gr.Textbox(value="", elem_id="storage-bridge")
 
   with gr.Sidebar(label="Nedavno"):
-    new_btn = gr.Button("+ Nova nit / New Chat", variant="primary")
+    with gr.Row():
+      new_btn = gr.Button("+ New Chat", variant="primary", scale=3)
+      del_btn = gr.Button("🗑️ Delete", variant="stop", scale=2)
     chat_list = gr.Radio(
         choices=get_choices(initial_chats), value=initial_id,
         label="Saved Chats", interactive=True,
@@ -333,6 +341,14 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
     chats[cid] = {"title": "New Chat", "messages": list()}
     return list(), chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
 
+  def delete_current_chat(chats, cid):
+    if isinstance(chats, dict) and cid in chats:
+      del chats[cid]
+    if not isinstance(chats, dict) or not chats:
+      chats = make_default_chats()
+    new_cid = list(chats.keys())[-1]
+    return chats[new_cid]["messages"], chats, new_cid, gr.Radio(choices=get_choices(chats), value=new_cid), json.dumps(chats)
+
   def switch_chat(selected_id, chats):
     if isinstance(chats, dict) and selected_id in chats:
       return chats[selected_id]["messages"], selected_id
@@ -353,6 +369,7 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
   msg_box.submit(handle_send, [msg_box, chatbot, chats_state, active_id], [msg_box, chatbot, chats_state, active_id, chat_list, storage_json])
   mic_audio.stop_recording(transcribe_voice, [mic_audio], [msg_box, mic_audio])
   new_btn.click(create_new_chat, [chats_state], [chatbot, chats_state, active_id, chat_list, storage_json])
+  del_btn.click(delete_current_chat, [chats_state, active_id], [chatbot, chats_state, active_id, chat_list, storage_json])
   chat_list.change(switch_chat, [chat_list, chats_state], [chatbot, active_id])
 
 demo.launch(server_name="0.0.0.0", server_port=int(os.getenv("PORT", 7860)))
