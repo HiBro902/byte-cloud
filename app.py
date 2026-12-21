@@ -235,7 +235,91 @@ body, .gradio-container, gradio-app {
   border-radius: 14px !important;
   padding: 14px 16px !important;
 }
-#storage-bridge { display: none !important; }
+#storage-bridge, #del-idx-box, #del-trigger-btn {
+  position: fixed !important;
+  left: -9999px !important;
+  top: -9999px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+"""
+
+HOLD_DELETE_JS = """
+() => {
+  if (!window._byteHoldMenuInit) {
+    window._byteHoldMenuInit = true;
+    const menu = document.createElement('div');
+    menu.id = 'byte-ctx-menu';
+    menu.style.cssText = 'position:fixed;display:none;z-index:99999;background:#1e1f26;border:1px solid #ef4444;border-radius:10px;padding:6px 12px;box-shadow:0 8px 24px rgba(0,0,0,0.6);cursor:pointer;color:#ff6b6b;font-weight:600;font-size:14px;user-select:none;';
+    menu.textContent = '🗑️ Delete Chat';
+    document.body.appendChild(menu);
+
+    let targetIdx = -1;
+    let holdTimer = null;
+
+    const showMenu = (x, y, idx) => {
+      targetIdx = idx;
+      menu.style.left = Math.min(x, window.innerWidth - 150) + 'px';
+      menu.style.top = Math.min(y, window.innerHeight - 60) + 'px';
+      menu.style.display = 'block';
+    };
+
+    const getLabelIdx = (el) => {
+      const lbl = el.closest('#saved-chats-radio label');
+      if (!lbl) return -1;
+      const all = Array.from(document.querySelectorAll('#saved-chats-radio label'));
+      return all.indexOf(lbl);
+    };
+
+    document.addEventListener('contextmenu', (e) => {
+      const idx = getLabelIdx(e.target);
+      if (idx !== -1) {
+        e.preventDefault();
+        showMenu(e.clientX, e.clientY, idx);
+      }
+    });
+
+    document.addEventListener('touchstart', (e) => {
+      const idx = getLabelIdx(e.target);
+      if (idx !== -1 && e.touches && e.touches[0]) {
+        const tx = e.touches[0].clientX;
+        const ty = e.touches[0].clientY;
+        holdTimer = setTimeout(() => showMenu(tx, ty, idx), 500);
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchend', () => clearTimeout(holdTimer));
+    document.addEventListener('touchmove', () => clearTimeout(holdTimer));
+
+    document.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const idx = getLabelIdx(e.target);
+      if (idx !== -1) {
+        holdTimer = setTimeout(() => showMenu(e.clientX, e.clientY, idx), 500);
+      }
+    });
+    document.addEventListener('mouseup', () => clearTimeout(holdTimer));
+
+    menu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menu.style.display = 'none';
+      if (targetIdx !== -1) {
+        const inp = document.querySelector('#del-idx-box textarea, #del-idx-box input');
+        const btn = document.querySelector('#del-trigger-btn');
+        if (inp && btn) {
+          inp.value = String(targetIdx);
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => btn.click(), 50);
+        }
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (e.target !== menu) menu.style.display = 'none';
+    });
+  }
+  return [localStorage.getItem('byte_phone_chats') || ''];
+}
 """
 
 initial_chats = make_default_chats()
@@ -245,14 +329,16 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
   chats_state = gr.State(initial_chats)
   active_id = gr.State(initial_id)
   storage_json = gr.Textbox(value="", elem_id="storage-bridge")
+  del_idx_box = gr.Textbox(value="-1", elem_id="del-idx-box")
+  del_trigger_btn = gr.Button("Delete", elem_id="del-trigger-btn")
 
   with gr.Sidebar(label="Nedavno"):
     with gr.Row():
       new_btn = gr.Button("+ New Chat", variant="primary", scale=3)
-      del_btn = gr.Button("🗑️ Delete", variant="stop", scale=2)
+      clear_all_btn = gr.Button("🗑️ Clear All", variant="stop", scale=2)
     chat_list = gr.Radio(
         choices=get_choices(initial_chats), value=initial_id,
-        label="Saved Chats", interactive=True,
+        label="Saved Chats (Hold to Delete 1)", interactive=True, elem_id="saved-chats-radio",
     )
 
   gr.Markdown("# Byte\n24/7 Cloud AI + Voice + Images + Video")
@@ -341,13 +427,25 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
     chats[cid] = {"title": "New Chat", "messages": list()}
     return list(), chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
 
-  def delete_current_chat(chats, cid):
-    if isinstance(chats, dict) and cid in chats:
-      del chats[cid]
-    if not isinstance(chats, dict) or not chats:
-      chats = make_default_chats()
-    new_cid = list(chats.keys())[-1]
-    return chats[new_cid]["messages"], chats, new_cid, gr.Radio(choices=get_choices(chats), value=new_cid), json.dumps(chats)
+  def clear_all_chats():
+    chats = make_default_chats()
+    cid = list(chats.keys())[-1]
+    return list(), chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
+
+  def delete_by_index(idx_str, chats, cid):
+    try:
+      idx = int(str(idx_str).strip())
+      rev_keys = list(reversed(list(chats.keys())))
+      if 0 <= idx < len(rev_keys):
+        del_cid = rev_keys[idx]
+        del chats[del_cid]
+        if not chats:
+          chats = make_default_chats()
+        if cid not in chats:
+          cid = list(chats.keys())[-1]
+    except Exception:
+      pass
+    return chats[cid]["messages"], chats, cid, gr.Radio(choices=get_choices(chats), value=cid), json.dumps(chats)
 
   def switch_chat(selected_id, chats):
     if isinstance(chats, dict) and selected_id in chats:
@@ -358,7 +456,7 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
       load_from_phone,
       inputs=[storage_json],
       outputs=[chats_state, active_id, chatbot, chat_list],
-      js="() => [localStorage.getItem('byte_phone_chats') || '']",
+      js=HOLD_DELETE_JS,
   )
   storage_json.change(
       None,
@@ -369,7 +467,8 @@ with gr.Blocks(title="Byte", css=HIDE_CSS) as demo:
   msg_box.submit(handle_send, [msg_box, chatbot, chats_state, active_id], [msg_box, chatbot, chats_state, active_id, chat_list, storage_json])
   mic_audio.stop_recording(transcribe_voice, [mic_audio], [msg_box, mic_audio])
   new_btn.click(create_new_chat, [chats_state], [chatbot, chats_state, active_id, chat_list, storage_json])
-  del_btn.click(delete_current_chat, [chats_state, active_id], [chatbot, chats_state, active_id, chat_list, storage_json])
+  clear_all_btn.click(clear_all_chats, None, [chatbot, chats_state, active_id, chat_list, storage_json])
+  del_trigger_btn.click(delete_by_index, [del_idx_box, chats_state, active_id], [chatbot, chats_state, active_id, chat_list, storage_json])
   chat_list.change(switch_chat, [chat_list, chats_state], [chatbot, active_id])
 
 demo.launch(server_name="0.0.0.0", server_port=int(os.getenv("PORT", 7860)))
